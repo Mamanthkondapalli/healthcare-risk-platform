@@ -1,0 +1,131 @@
+{
+  "disease": "heart_disease",
+  "best_model": "xgboost",
+  "selected_by": "cross-validated ROC AUC",
+  "training_rows": 60000,
+  "test_rows": 50395,
+  "positive_rate": 0.0941,
+  "model_comparison": {
+    "logistic_regression": {
+      "cv_roc_auc": 0.8027,
+      "best_params": {
+        "C": 1.0
+      },
+      "test_metrics": {
+        "threshold": 0.0941,
+        "accuracy": 0.2534,
+        "precision": 0.111,
+        "recall": 0.9895,
+        "f1": 0.1996,
+        "roc_auc": 0.8029,
+        "confusion_matrix": [
+          [
+            8077,
+            37577
+          ],
+          [
+            50,
+            4691
+          ]
+        ]
+      }
+    },
+    "random_forest": {
+      "cv_roc_auc": 0.8,
+      "best_params": {
+        "n_estimators": 300,
+        "min_samples_leaf": 10,
+        "max_depth": 8
+      },
+      "test_metrics": {
+        "threshold": 0.0941,
+        "accuracy": 0.2723,
+        "precision": 0.1133,
+        "recall": 0.9867,
+        "f1": 0.2033,
+        "roc_auc": 0.8002,
+        "confusion_matrix": [
+          [
+            9045,
+            36609
+          ],
+          [
+            63,
+            4678
+          ]
+        ]
+      }
+    },
+    "gradient_boosting": {
+      "cv_roc_auc": 0.804,
+      "best_params": {
+        "n_estimators": 200,
+        "max_depth": 2,
+        "learning_rate": 0.05
+      },
+      "test_metrics": {
+        "threshold": 0.0941,
+        "accuracy": 0.6958,
+        "precision": 0.2054,
+        "recall": 0.7787,
+        "f1": 0.3251,
+        "roc_auc": 0.8042,
+        "confusion_matrix": [
+          [
+            31371,
+            14283
+          ],
+          [
+            1049,
+            3692
+          ]
+        ]
+      }
+    },
+    "xgboost": {
+      "cv_roc_auc": 0.8043,
+      "best_params": {
+        "subsample": 0.8,
+        "n_estimators": 150,
+        "max_depth": 3,
+        "learning_rate": 0.05
+      },
+      "test_metrics": {
+        "threshold": 0.0941,
+        "accuracy": 0.2933,
+        "precision": 0.1161,
+        "recall": 0.9844,
+        "f1": 0.2077,
+        "roc_auc": 0.8049,
+        "confusion_matrix": [
+          [
+            10116,
+            35538
+          ],
+          [
+            74,
+            4667
+          ]
+        ]
+      }
+    }
+  },
+  "calibrated_test_metrics": {
+    "threshold": 0.0941,
+    "accuracy": 0.6948,
+    "precision": 0.2055,
+    "recall": 0.783,
+    "f1": 0.3255,
+    "roc_auc": 0.8049,
+    "confusion_matrix": [
+      [
+        31302,
+        14352
+      ],
+      [
+        1029,
+        3712
+      ]
+    ]
+  }
+}

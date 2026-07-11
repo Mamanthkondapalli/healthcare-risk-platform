@@ -1,0 +1,293 @@
+# Healthcare Risk Platform
+
+A production-style predictive healthcare analytics platform that estimates a patient's
+risk of **diabetes** and **heart disease** from routine clinical and lifestyle data,
+explains every prediction, and gives healthcare providers a full patient-management
+and analytics workflow.
+
+Built with Flask, PostgreSQL, scikit-learn and XGBoost; trained on the
+[CDC BRFSS Diabetes Health Indicators dataset](https://archive.ics.uci.edu/dataset/891/cdc+diabetes+health+indicators)
+(253,680 survey respondents, UCI ML Repository dataset 891).
+
+> **Disclaimer** — predictions are decision support for licensed providers,
+> not a medical diagnosis.
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+    subgraph Client
+        B[Browser · Bootstrap 5 + Chart.js]
+    end
+
+    subgraph Flask Application
+        R[Routes / Blueprints<br/>auth · patients · predictions · dashboard · api]
+        S[Service Layer<br/>PatientService · PredictionService<br/>AnalyticsService · RecommendationService · AuthService]
+        REPO[Repositories<br/>SQLAlchemy queries]
+    end
+
+    subgraph ML Package
+        P[RiskPredictor<br/>calibrated models + clinical rules]
+        X[PredictionExplainer<br/>SHAP attributions]
+        T[Training Pipeline<br/>clean → engineer → tune → calibrate → persist]
+    end
+
+    D[(PostgreSQL)]
+    A[(Model Artifacts<br/>joblib + metrics.json)]
+    U[UCI / CDC BRFSS dataset]
+
+    B <--> R
+    R --> S
+    S --> REPO --> D
+    S --> P --> X
+    P --- A
+    T --> A
+    U --> T
+```
+
+**Key design decisions**
+
+| Decision | Rationale |
+| --- | --- |
+| App factory + blueprints + service layer + repositories | Thin routes, testable business logic, all SQL in one layer |
+| `ml/` package fully independent of `app/` | Same code serves training scripts, notebooks and the web service |
+| One canonical feature schema (`ml/preprocessing/schema.py`) | Training and inference import identical feature definitions — prevents train/serve skew |
+| Rule-based **clinical adjustment layer** | Fasting glucose, family history and exact BP readings are absent from BRFSS; they escalate the risk band with explicit reasons instead of being fed silently into the model |
+| **Prevalence-relative risk bands** (Medium = 1.5×, High = 3× baseline prevalence) | Calibrated probabilities for a 9%-prevalence disease rarely exceed 0.5; bands as relative risk mirror clinical practice |
+| Probability calibration (isotonic) | The UI shows probabilities to clinicians — they must mean what they say |
+| Systolic/diastolic stored as separate integers | A composite `"120/80"` string would violate 1NF and block range queries |
+| Three-tier data loading (cache → download → synthetic) | CI and offline environments never touch the network; tests are deterministic forever |
+| `DATABASE_URL` env-driven engine | PostgreSQL in Docker/production, SQLite for zero-setup local dev |
+
+## Entity–Relationship Diagram
+
+```mermaid
+erDiagram
+    USERS {
+        int id PK
+        string username UK
+        string password_hash
+        string role "admin | provider"
+        datetime created_at
+    }
+    PATIENTS {
+        int id PK
+        string name
+        int age
+        string gender
+        float height_cm
+        float weight_kg
+        float bmi
+        int systolic_bp
+        int diastolic_bp
+        float glucose
+        float cholesterol
+        bool smoking
+        bool physical_activity
+        bool family_history
+        datetime created_at
+        datetime updated_at
+    }
+    PREDICTIONS {
+        int id PK
+        int patient_id FK
+        datetime prediction_date
+        string disease
+        float risk_probability
+        string risk_level
+        json top_features
+        json clinical_adjustments
+    }
+    PATIENTS ||--o{ PREDICTIONS : "has"
+```
+
+## ML Pipeline
+
+1. **Load** — cached CSV → UCI download (30 s timeout) → synthetic clinically-realistic cohort
+2. **Clean** — median/mode imputation, physiological-bounds filtering, 3×IQR outlier removal
+3. **Engineer** — BMI category, blood-pressure category, age groups, lifestyle risk score,
+   smoking risk (age-compounded), exercise score, metabolic risk index
+4. **Preprocess** — median imputation + standard scaling (numeric), one-hot encoding
+   (categorical), fitted inside the model pipeline so CV never leaks
+5. **Tune** — `RandomizedSearchCV` (3-fold stratified, ROC AUC) over four model families:
+   Logistic Regression, Random Forest, Gradient Boosting, XGBoost
+6. **Select** — best cross-validated ROC AUC (the test set plays no part in selection)
+7. **Calibrate** — isotonic `CalibratedClassifierCV` on the winner
+8. **Persist** — calibrated model, uncalibrated explainer model, SHAP background sample,
+   full metrics JSON, and five diagnostic plots per disease
+
+### Results (253,680 BRFSS respondents, 20% held-out test set)
+
+**Model comparison (cross-validated ROC AUC → held-out test ROC AUC)**
+
+| Model | Diabetes | Heart Disease |
+| --- | --- | --- |
+| Logistic Regression | 0.7885 → 0.7895 | 0.8027 → 0.8029 |
+| Random Forest | 0.7886 → 0.7913 | 0.8000 → 0.8002 |
+| Gradient Boosting | 0.7904 → 0.7915 | 0.8040 → 0.8042 |
+| **XGBoost (selected)** | **0.7906 → 0.7925** | **0.8043 → 0.8049** |
+
+**Final calibrated model on the held-out test set** (operating threshold = population
+prevalence — 13.8% diabetes, 9.4% heart disease — the clinically meaningful cut-point
+for a screening model):
+
+| Metric | Diabetes | Heart Disease |
+| --- | --- | --- |
+| ROC AUC | 0.793 | 0.805 |
+| Recall (sensitivity) | 0.749 | 0.783 |
+| Precision | 0.278 | 0.206 |
+| F1 | 0.406 | 0.326 |
+| Accuracy | 0.697 | 0.695 |
+
+These AUCs match published benchmarks for this dataset with these features. Screening
+models at prevalence thresholds trade precision for sensitivity by design — missing a
+true case costs more than a follow-up test.
+
+Diagnostics per disease (served on the Model Performance dashboard):
+ROC curve, precision–recall curve, calibration curve, confusion matrix at the
+prevalence operating threshold, and global feature importances.
+
+| | |
+| --- | --- |
+| ![Diabetes ROC](app/static/img/model_plots/diabetes_roc.png) | ![Diabetes calibration](app/static/img/model_plots/diabetes_calibration.png) |
+| ![Heart ROC](app/static/img/model_plots/heart_disease_roc.png) | ![Heart importance](app/static/img/model_plots/heart_disease_importance.png) |
+
+## Application Features
+
+- **Authentication** — Flask-Login sessions, salted password hashing (Werkzeug),
+  role-based access: *providers* manage patients and run predictions, *admins* can
+  additionally delete records
+- **Patients** — searchable list, add/edit forms with clinical validation ranges,
+  detail page with prediction history
+- **Risk prediction** — both diseases per run; calibrated probability, risk band,
+  SHAP top contributing features, clinical adjustments applied (with reasons), and
+  automatically generated recommendations (activity, weight, glucose/BP monitoring,
+  diet, smoking cessation, screening)
+- **Analytics dashboard** — Chart.js: risk distributions, disease counts, prediction
+  trend, age/gender/BMI distributions, predicted-probability histograms
+- **Model performance dashboard** — model comparison table, calibrated metrics at the
+  clinical operating threshold, and all diagnostic plots
+
+## REST API
+
+All endpoints require an authenticated session. Mutating endpoints require the
+`provider` role; deletion requires `admin`.
+
+| Method | Path | Description |
+| --- | --- | --- |
+| `POST` | `/api/v1/predict` | `{"patient_id": 1}` → calibrated probabilities, risk levels, top features, recommendations for both diseases |
+| `GET` | `/api/v1/patients` | List patients (`?q=` name search) |
+| `POST` | `/api/v1/patients` | Create patient (full field set required) |
+| `GET` | `/api/v1/patients/<id>` | Fetch one patient |
+| `PUT` | `/api/v1/patients/<id>` | Partial update (BMI recomputed server-side) |
+| `DELETE` | `/api/v1/patients/<id>` | Delete patient + predictions (admin) |
+| `GET` | `/api/v1/analytics` | All dashboard aggregates |
+| `GET` | `/health` | Unauthenticated liveness probe |
+
+<details>
+<summary>Example: POST /api/v1/predict response</summary>
+
+```json
+{
+  "patient_id": 1,
+  "predictions": [
+    {
+      "disease": "diabetes",
+      "risk_probability": 0.4132,
+      "risk_level": "High",
+      "model_risk_level": "High",
+      "clinical_adjustments": [
+        "Fasting glucose 160 mg/dL is in the diabetic range (≥126) — risk escalated to High"
+      ],
+      "top_features": [
+        {"feature": "Metabolic risk index", "contribution": 0.82, "direction": "increases"}
+      ],
+      "recommendations": [
+        "Weight management — BMI of 31.0 is in the obese range; a 5-10% weight reduction significantly lowers risk"
+      ]
+    }
+  ]
+}
+```
+</details>
+
+## Getting Started
+
+### Docker (PostgreSQL, production-like)
+
+```bash
+cp .env.example .env          # set SECRET_KEY and seed passwords
+docker compose up --build
+```
+
+The web container waits for Postgres, applies the schema, seeds an admin
+(`admin`/`admin123` by default — change in `.env`), a provider and a demo cohort,
+trains models if artifacts are missing, then serves on <http://localhost:5000>.
+
+### Local development (SQLite, no Docker needed)
+
+```bash
+python -m venv .venv && .venv\Scripts\activate     # Windows
+pip install -r requirements.txt
+
+python -m ml.training.train                        # downloads BRFSS, trains, ~8 min
+python -m database.seed --with-predictions        # users + demo cohort + predictions
+flask --app wsgi run                               # http://localhost:5000
+```
+
+Database migrations are managed with Alembic (Flask-Migrate):
+
+```bash
+flask --app wsgi db upgrade                        # apply
+flask --app wsgi db migrate -m "description"       # autogenerate new
+```
+
+### Tests
+
+```bash
+pytest        # 61 tests: unit, integration, ML pipeline, inference, API, auth
+```
+
+The ML fixtures train small real models on a deterministic synthetic cohort, so the
+suite passes offline and in CI without touching the production artifacts.
+
+## Project Structure
+
+```
+healthcare-risk-platform/
+├── app/                    # Flask application
+│   ├── routes/             # Blueprints (thin views)
+│   ├── services/           # Business logic
+│   ├── repositories/       # All SQLAlchemy queries
+│   ├── models/             # ORM models
+│   ├── forms/              # WTForms with clinical validation
+│   ├── templates/          # Jinja2 + Bootstrap 5
+│   └── static/             # CSS, Chart.js dashboard code, model plots
+├── ml/
+│   ├── preprocessing/      # Canonical schema, cleaning, feature engineering
+│   ├── training/           # Data loading, training, evaluation
+│   ├── inference/          # RiskPredictor (+ clinical adjustment layer)
+│   ├── explainability/     # SHAP explainer with graceful fallback
+│   └── models/artifacts/   # Persisted models + metrics (gitignored binaries)
+├── database/
+│   ├── migrations/         # Alembic
+│   └── seed.py             # Idempotent users + demo cohort
+├── notebooks/              # EDA & model comparison
+├── tests/                  # pytest suite (offline, deterministic)
+├── docker/                 # Dockerfile + entrypoint
+├── docker-compose.yml      # web + PostgreSQL 16
+└── .github/workflows/      # CI
+```
+
+## Future Improvements
+
+- **Model registry & versioning** — MLflow or a models table keyed by training run,
+  with per-prediction model-version stamping
+- **Batch re-scoring** — nightly job re-scoring the cohort when a new model is promoted
+- **Monitoring** — feature-drift detection (PSI) between live inputs and training data
+- **FHIR integration** — ingest patients from EHR systems instead of manual entry
+- **Additional diseases** — stroke and kidney disease share the same BRFSS features
+- **Audit log** — immutable record of who viewed/edited each patient (HIPAA posture)
+- **Token-based API auth** — JWT for non-browser API consumers

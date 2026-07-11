@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block title %}{{ patient.name }} — Healthcare Risk Platform{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+  <h1 class="h3 mb-0">{{ patient.name }}</h1>
+  <div>
+    <form class="d-inline" method="post" action="{{ url_for('predictions.run', patient_id=patient.id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="btn btn-primary btn-sm" type="submit">
+        <i class="bi bi-activity me-1"></i>Run Risk Prediction
+      </button>
+    </form>
+    <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('patients.edit_patient', patient_id=patient.id) }}">Edit</a>
+    {% if current_user.role == 'admin' %}
+    <form class="d-inline" method="post" action="{{ url_for('patients.delete_patient', patient_id=patient.id) }}"
+          onsubmit="return confirm('Delete this patient and all their predictions?');">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="btn btn-outline-danger btn-sm" type="submit">Delete</button>
+    </form>
+    {% endif %}
+  </div>
+</div>
+
+<div class="row g-3">
+  <div class="col-lg-4">
+    <div class="card h-100">
+      <div class="card-header bg-white fw-semibold">Clinical Profile</div>
+      <ul class="list-group list-group-flush">
+        <li class="list-group-item d-flex justify-content-between"><span>Age</span><strong>{{ patient.age }}</strong></li>
+        <li class="list-group-item d-flex justify-content-between"><span>Gender</span><strong>{{ patient.gender }}</strong></li>
+        <li class="list-group-item d-flex justify-content-between"><span>Height / Weight</span><strong>{{ patient.height_cm }} cm / {{ patient.weight_kg }} kg</strong></li>
+        <li class="list-group-item d-flex justify-content-between"><span>BMI</span><strong>{{ patient.bmi }} ({{ patient.bmi_category }})</strong></li>
+        <li class="list-group-item d-flex justify-content-between"><span>Blood Pressure</span><strong>{{ patient.blood_pressure }} ({{ patient.bp_category }})</strong></li>
+        <li class="list-group-item d-flex justify-content-between"><span>Fasting Glucose</span><strong>{{ patient.glucose }} mg/dL</strong></li>
+        <li class="list-group-item d-flex justify-content-between"><span>Cholesterol</span><strong>{{ patient.cholesterol }} mg/dL</strong></li>
+        <li class="list-group-item d-flex justify-content-between"><span>Smoker</span><strong>{{ 'Yes' if patient.smoking else 'No' }}</strong></li>
+        <li class="list-group-item d-flex justify-content-between"><span>Physically Active</span><strong>{{ 'Yes' if patient.physical_activity else 'No' }}</strong></li>
+        <li class="list-group-item d-flex justify-content-between"><span>Family History</span><strong>{{ 'Yes' if patient.family_history else 'No' }}</strong></li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="col-lg-8">
+    <div class="card">
+      <div class="card-header bg-white fw-semibold">Prediction History</div>
+      <div class="table-responsive">
+        <table class="table align-middle mb-0">
+          <thead class="table-light">
+            <tr><th>Date</th><th>Disease</th><th>Probability</th><th>Risk Level</th><th>Top Factors</th></tr>
+          </thead>
+          <tbody>
+            {% for prediction in history %}
+            <tr>
+              <td>{{ prediction.prediction_date.strftime('%Y-%m-%d %H:%M') }}</td>
+              <td>{{ prediction.disease.replace('_', ' ') | title }}</td>
+              <td>{{ '%.1f' % (prediction.risk_probability * 100) }}%</td>
+              <td><span class="badge risk-badge-{{ prediction.risk_level }}">{{ prediction.risk_level }}</span></td>
+              <td class="small text-muted">
+                {{ prediction.top_features[:3] | map(attribute='feature') | join(', ') }}
+              </td>
+            </tr>
+            {% else %}
+            <tr><td colspan="5" class="text-center text-muted py-4">No predictions yet.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

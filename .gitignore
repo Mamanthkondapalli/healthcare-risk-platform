@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# Environment
+.env
+
+# Databases
+*.db
+*.sqlite3
+
+# ML artifacts (retrainable; keep metrics for the dashboard)
+ml/models/artifacts/*.joblib
+data/raw/
+
+# Tooling
+.pytest_cache/
+.coverage
+htmlcov/
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+Thumbs.db
+.DS_Store

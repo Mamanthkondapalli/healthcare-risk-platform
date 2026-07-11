@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Analytics — Healthcare Risk Platform{% endblock %}
+{% block content %}
+<h1 class="h3 mb-3">Analytics Dashboard</h1>
+
+<div class="row g-3 mb-3">
+  <div class="col-6 col-md-3">
+    <div class="card text-center p-3">
+      <div class="stat-value text-primary" id="stat-patients">–</div>
+      <div class="text-muted">Patients</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="card text-center p-3">
+      <div class="stat-value text-primary" id="stat-predictions">–</div>
+      <div class="text-muted">Predictions</div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-3">
+  <div class="col-lg-6 chart-card"><div class="card p-3"><h2 class="h6">Risk Distribution — Diabetes</h2><canvas id="chart-risk-diabetes"></canvas></div></div>
+  <div class="col-lg-6 chart-card"><div class="card p-3"><h2 class="h6">Risk Distribution — Heart Disease</h2><canvas id="chart-risk-heart"></canvas></div></div>
+  <div class="col-lg-6 chart-card"><div class="card p-3"><h2 class="h6">Predictions by Disease</h2><canvas id="chart-disease-counts"></canvas></div></div>
+  <div class="col-lg-6 chart-card"><div class="card p-3"><h2 class="h6">Prediction Trend</h2><canvas id="chart-trend"></canvas></div></div>
+  <div class="col-lg-6 chart-card"><div class="card p-3"><h2 class="h6">Age Distribution</h2><canvas id="chart-age"></canvas></div></div>
+  <div class="col-lg-6 chart-card"><div class="card p-3"><h2 class="h6">Gender Distribution</h2><canvas id="chart-gender"></canvas></div></div>
+  <div class="col-lg-6 chart-card"><div class="card p-3"><h2 class="h6">BMI Categories</h2><canvas id="chart-bmi"></canvas></div></div>
+  <div class="col-lg-6 chart-card"><div class="card p-3"><h2 class="h6">Predicted Probability Histogram</h2><canvas id="chart-probability"></canvas></div></div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/analytics.js') }}"></script>
+{% endblock %}

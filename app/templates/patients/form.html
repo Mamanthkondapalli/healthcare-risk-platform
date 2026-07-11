@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}{{ title }} — Healthcare Risk Platform{% endblock %}
+
+{% macro field(f, col="col-md-4") %}
+<div class="{{ col }}">
+  {{ f.label(class="form-label") }}
+  {{ f(class="form-control" + (" is-invalid" if f.errors else "")) }}
+  {% for error in f.errors %}<div class="invalid-feedback">{{ error }}</div>{% endfor %}
+</div>
+{% endmacro %}
+
+{% block content %}
+<h1 class="h3 mb-3">{{ title }}</h1>
+<div class="card">
+  <div class="card-body">
+    <form method="post" novalidate>
+      {{ form.hidden_tag() }}
+      <div class="row g-3">
+        {{ field(form.name, "col-md-6") }}
+        {{ field(form.age, "col-md-3") }}
+        <div class="col-md-3">
+          {{ form.gender.label(class="form-label") }}
+          {{ form.gender(class="form-select") }}
+        </div>
+        {{ field(form.height_cm, "col-md-3") }}
+        {{ field(form.weight_kg, "col-md-3") }}
+        {{ field(form.systolic_bp, "col-md-3") }}
+        {{ field(form.diastolic_bp, "col-md-3") }}
+        {{ field(form.glucose, "col-md-3") }}
+        {{ field(form.cholesterol, "col-md-3") }}
+      </div>
+      <div class="row g-3 mt-1">
+        <div class="col-md-4 form-check form-switch ms-2">
+          {{ form.smoking(class="form-check-input") }}
+          {{ form.smoking.label(class="form-check-label") }}
+        </div>
+        <div class="col-md-4 form-check form-switch">
+          {{ form.physical_activity(class="form-check-input") }}
+          {{ form.physical_activity.label(class="form-check-label") }}
+        </div>
+        <div class="col-md-3 form-check form-switch">
+          {{ form.family_history(class="form-check-input") }}
+          {{ form.family_history.label(class="form-check-label") }}
+        </div>
+      </div>
+      <div class="mt-4">
+        {{ form.submit(class="btn btn-primary") }}
+        <a class="btn btn-outline-secondary" href="{{ url_for('patients.list_patients') }}">Cancel</a>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}

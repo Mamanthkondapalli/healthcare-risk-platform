@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Risk Prediction — Healthcare Risk Platform{% endblock %}
+{% block content %}
+<h1 class="h3 mb-3">Run a Risk Prediction</h1>
+<p class="text-muted">Select a patient to score for diabetes and heart-disease risk.
+  To score a new patient, <a href="{{ url_for('patients.add_patient') }}">add them</a> first.</p>
+
+<div class="card">
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0">
+      <thead class="table-light">
+        <tr><th>Name</th><th>Age</th><th>BMI</th><th>Blood Pressure</th><th class="text-end"></th></tr>
+      </thead>
+      <tbody>
+        {% for patient in patients %}
+        <tr>
+          <td>{{ patient.name }}</td>
+          <td>{{ patient.age }}</td>
+          <td>{{ patient.bmi }}</td>
+          <td>{{ patient.blood_pressure }}</td>
+          <td class="text-end">
+            <form method="post" action="{{ url_for('predictions.run', patient_id=patient.id) }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button class="btn btn-sm btn-primary" type="submit">Predict</button>
+            </form>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="5" class="text-center text-muted py-4">No patients available.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block title %}Model Performance — Healthcare Risk Platform{% endblock %}
+{% block content %}
+<h1 class="h3 mb-3">Model Performance</h1>
+
+{% for disease, report in metrics.items() %}
+<div class="card mb-4">
+  <div class="card-header bg-white d-flex justify-content-between align-items-center">
+    <span class="fw-semibold">{{ disease.replace('_', ' ') | title }}</span>
+    {% if report %}
+    <span class="text-muted small">
+      Best model: <strong>{{ report.best_model.replace('_', ' ') | title }}</strong>
+      (selected by {{ report.selected_by }})
+    </span>
+    {% endif %}
+  </div>
+  <div class="card-body">
+    {% if not report %}
+      <p class="text-muted mb-0">No trained model found. Run <code>python -m ml.training.train</code>.</p>
+    {% else %}
+    <h2 class="h6">Calibrated test metrics
+      <span class="text-muted small fw-normal">
+        (operating threshold {{ '%.2f' % report.calibrated_test_metrics.threshold }} —
+        the population prevalence; risk bands are 1.5× / 3× baseline)
+      </span>
+    </h2>
+    <div class="row g-2 mb-3">
+      {% for name in ['accuracy', 'precision', 'recall', 'f1', 'roc_auc'] %}
+      <div class="col-6 col-md-2">
+        <div class="border rounded text-center p-2">
+          <div class="fw-semibold">{{ '%.3f' % report.calibrated_test_metrics[name] }}</div>
+          <div class="text-muted small text-uppercase">{{ name.replace('_', ' ') }}</div>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+
+    <h2 class="h6">Model comparison (CV ROC AUC / test ROC AUC)</h2>
+    <div class="table-responsive mb-3">
+      <table class="table table-sm align-middle">
+        <thead class="table-light">
+          <tr><th>Model</th><th>CV ROC AUC</th><th>Test ROC AUC</th><th>Accuracy</th><th>Precision</th><th>Recall</th><th>F1</th></tr>
+        </thead>
+        <tbody>
+          {% for name, entry in report.model_comparison.items() %}
+          <tr class="{{ 'table-success' if name == report.best_model else '' }}">
+            <td>{{ name.replace('_', ' ') | title }}</td>
+            <td>{{ '%.4f' % entry.cv_roc_auc }}</td>
+            <td>{{ '%.4f' % entry.test_metrics.roc_auc }}</td>
+            <td>{{ '%.4f' % entry.test_metrics.accuracy }}</td>
+            <td>{{ '%.4f' % entry.test_metrics.precision }}</td>
+            <td>{{ '%.4f' % entry.test_metrics.recall }}</td>
+            <td>{{ '%.4f' % entry.test_metrics.f1 }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <h2 class="h6">Diagnostics</h2>
+    <div class="row g-3">
+      {% for plot in ['roc', 'pr', 'calibration', 'confusion', 'importance'] %}
+      <div class="col-md-4 col-lg-2-4">
+        <img class="img-fluid border rounded"
+             src="{{ url_for('static', filename='img/model_plots/' ~ disease ~ '_' ~ plot ~ '.png') }}"
+             alt="{{ plot }} plot for {{ disease }}">
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+  </div>
+</div>
+{% endfor %}
+{% endblock %}

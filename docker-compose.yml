@@ -1,0 +1,37 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: healthcare
+      POSTGRES_PASSWORD: healthcare
+      POSTGRES_DB: healthcare_risk
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U healthcare -d healthcare_risk"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  web:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    ports:
+      - "5000:5000"
+    environment:
+      DATABASE_URL: postgresql://healthcare:healthcare@db:5432/healthcare_risk
+      SECRET_KEY: ${SECRET_KEY:-change-me-in-production}
+      SEED_ADMIN_USERNAME: ${SEED_ADMIN_USERNAME:-admin}
+      SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:-admin123}
+      SEED_PROVIDER_USERNAME: ${SEED_PROVIDER_USERNAME:-provider}
+      SEED_PROVIDER_PASSWORD: ${SEED_PROVIDER_PASSWORD:-provider123}
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - model_artifacts:/home/appuser/app/ml/models/artifacts
+
+volumes:
+  postgres_data:
+  model_artifacts:

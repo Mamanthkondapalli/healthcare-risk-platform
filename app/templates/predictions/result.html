@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block title %}Prediction — {{ patient.name }}{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h1 class="h3 mb-0">Risk Prediction — {{ patient.name }}</h1>
+  <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('patients.detail', patient_id=patient.id) }}">
+    Back to patient
+  </a>
+</div>
+
+<div class="row g-3">
+  {% for result in results %}
+  <div class="col-lg-6">
+    <div class="card h-100">
+      <div class="card-header bg-white d-flex justify-content-between align-items-center">
+        <span class="fw-semibold">{{ result.disease.replace('_', ' ') | title }}</span>
+        <span class="badge risk-badge-{{ result.risk_level }}">{{ result.risk_level }} Risk</span>
+      </div>
+      <div class="card-body">
+        <div class="mb-1 d-flex justify-content-between">
+          <span class="text-muted">Calibrated probability</span>
+          <strong>{{ '%.1f' % (result.risk_probability * 100) }}%</strong>
+        </div>
+        <div class="progress probability-bar mb-3">
+          <div class="progress-bar
+                      {% if result.risk_level == 'High' %}bg-danger
+                      {% elif result.risk_level == 'Medium' %}bg-warning
+                      {% else %}bg-success{% endif %}"
+               role="progressbar"
+               style="width: {{ (result.risk_probability * 100) | round(1) }}%">
+          </div>
+        </div>
+
+        {% if result.clinical_adjustments %}
+        <div class="alert alert-warning py-2 small">
+          <strong>Clinical adjustments applied</strong>
+          <ul class="mb-0 ps-3">
+            {% for adjustment in result.clinical_adjustments %}<li>{{ adjustment }}</li>{% endfor %}
+          </ul>
+        </div>
+        {% endif %}
+
+        <h2 class="h6 mt-3">Top contributing factors <span class="text-muted small">(SHAP)</span></h2>
+        <ul class="list-group list-group-flush mb-3">
+          {% for feature in result.top_features %}
+          <li class="list-group-item d-flex justify-content-between px-0 py-1 small">
+            <span>
+              {% if feature.direction == 'increases' %}
+                <i class="bi bi-arrow-up-circle-fill text-danger me-1"></i>
+              {% else %}
+                <i class="bi bi-arrow-down-circle-fill text-success me-1"></i>
+              {% endif %}
+              {{ feature.feature }}
+            </span>
+            <span class="text-muted">{{ feature.direction }} risk ({{ '%.3f' % feature.contribution }})</span>
+          </li>
+          {% endfor %}
+        </ul>
+
+        <h2 class="h6">Recommendations</h2>
+        <ul class="small mb-0">
+          {% for recommendation in result.recommendations %}
+          <li>{{ recommendation }}</li>
+          {% endfor %}
+        </ul>
+      </div>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% endblock %}
