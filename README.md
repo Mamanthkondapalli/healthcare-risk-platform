@@ -14,6 +14,23 @@ Built with Flask, PostgreSQL, scikit-learn and XGBoost; trained on the
 
 ---
 
+## Screenshots
+
+**Risk prediction** — calibrated probabilities, clinical adjustments with explicit reasons,
+SHAP contributing factors, and generated recommendations:
+
+![Risk prediction result](docs/screenshots/prediction_result.png)
+
+**Analytics dashboard** — live Chart.js aggregates over the patient cohort:
+
+![Analytics dashboard](docs/screenshots/analytics_dashboard.png)
+
+| Patient management | Model performance |
+| --- | --- |
+| ![Patients list](docs/screenshots/patients_list.png) | ![Model performance](docs/screenshots/model_performance.png) |
+
+---
+
 ## Architecture
 
 ```mermaid
