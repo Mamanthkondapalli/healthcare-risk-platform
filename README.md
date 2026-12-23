@@ -75,7 +75,7 @@ flowchart LR
 | **Prevalence-relative risk bands** (Medium = 1.5×, High = 3× baseline prevalence) | Calibrated probabilities for a 9%-prevalence disease rarely exceed 0.5; bands as relative risk mirror clinical practice |
 | Probability calibration (isotonic) | The UI shows probabilities to clinicians — they must mean what they say |
 | Systolic/diastolic stored as separate integers | A composite `"120/80"` string would violate 1NF and block range queries |
-| Three-tier data loading (cache → download → synthetic) | CI and offline environments never touch the network; tests are deterministic forever |
+| Explicit survey or synthetic data selection | Missing survey data stops training; offline CI uses isolated synthetic fixtures |
 | `DATABASE_URL` env-driven engine | PostgreSQL in Docker/production, SQLite for zero-setup local dev |
 
 ## Entity–Relationship Diagram
@@ -122,7 +122,7 @@ erDiagram
 
 ## ML Pipeline
 
-1. **Load** — cached CSV → UCI download (30 s timeout) → synthetic clinically-realistic cohort
+1. **Load** — valid cached CSV → UCI download (30 s timeout); missing survey data stops training. Explicit synthetic mode is separate.
 2. **Clean** — median/mode imputation, physiological-bounds filtering, 3×IQR outlier removal
 3. **Engineer** — BMI category, blood-pressure category, age groups, lifestyle risk score,
    smoking risk (age-compounded), exercise score, metabolic risk index
@@ -136,6 +136,8 @@ erDiagram
    full metrics JSON, and five diagnostic plots per disease
 
 ### Results (253,680 BRFSS respondents, 20% held-out test set)
+
+These are previously recorded benchmark results. The checked-in metrics predate the new dataset-source field; this change does not retrain or independently validate those results.
 
 **Model comparison (cross-validated ROC AUC → held-out test ROC AUC)**
 
