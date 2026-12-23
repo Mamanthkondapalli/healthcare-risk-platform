@@ -89,15 +89,13 @@ def trained_artifacts(tmp_path_factory) -> Path:
     from ml.training.data_loader import generate_synthetic_cohort
 
     artifact_dir = tmp_path_factory.mktemp("artifacts")
-    original = train_module.ARTIFACT_DIR
-    train_module.ARTIFACT_DIR = artifact_dir
-    train_module.PLOT_DIR = tmp_path_factory.mktemp("plots")
-    try:
-        frame = generate_synthetic_cohort(3000)
-        for disease in schema.Disease:
-            train_module.train_disease_model(frame, disease, sample_size=None)
-    finally:
-        train_module.ARTIFACT_DIR = original
+    plot_dir = tmp_path_factory.mktemp("plots")
+    frame = generate_synthetic_cohort(3000)
+    for disease in schema.Disease:
+        train_module.train_disease_model(
+            frame, disease, sample_size=None, dataset_source="synthetic",
+            artifact_dir=artifact_dir, plot_dir=plot_dir,
+        )
     return artifact_dir
 
 

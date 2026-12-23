@@ -15,6 +15,7 @@ venv/
 # ML artifacts (retrainable; keep metrics for the dashboard)
 ml/models/artifacts/*.joblib
 data/raw/
+data/synthetic_runs/
 
 # Tooling
 .pytest_cache/

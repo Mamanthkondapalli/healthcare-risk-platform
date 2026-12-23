@@ -4,7 +4,7 @@ For each disease: load → clean → engineer → split → tune four model
 families with cross-validated search → select the best by CV ROC AUC →
 calibrate its probabilities → persist artifacts, metrics and plots.
 
-Run:  python -m ml.training.train [--sample-size 60000] [--no-download]
+Run:  python -m ml.training.train [--sample-size 60000] [--no-download | --synthetic]
 """
 
 from __future__ import annotations
@@ -35,6 +35,8 @@ logger = logging.getLogger(__name__)
 
 ARTIFACT_DIR = Path(__file__).resolve().parents[1] / "models" / "artifacts"
 PLOT_DIR = Path(__file__).resolve().parents[2] / "app" / "static" / "img" / "model_plots"
+
+SMOKE_DIR = Path(__file__).resolve().parents[2] / "data" / "synthetic_runs"
 
 RANDOM_STATE = 42
 SEARCH_ITERATIONS = 8
@@ -106,7 +108,8 @@ def candidate_specs(positive_rate: float) -> list[CandidateSpec]:
 
 
 def train_disease_model(
-    frame: pd.DataFrame, disease: schema.Disease, sample_size: int | None
+    frame: pd.DataFrame, disease: schema.Disease, sample_size: int | None, *,
+    dataset_source: str, artifact_dir: Path, plot_dir: Path,
 ) -> dict:
     """Train, select, calibrate and persist the model for one disease."""
     target = schema.TARGET_COLUMNS[disease]
@@ -184,6 +187,7 @@ def train_disease_model(
 
     _persist(disease, calibrated, best_pipeline, X_train, {
         "disease": disease.value,
+        "dataset_source": dataset_source,
         "best_model": best_name,
         "selected_by": "cross-validated ROC AUC",
         "training_rows": int(len(X_train)),
@@ -191,7 +195,7 @@ def train_disease_model(
         "positive_rate": round(positive_rate, 4),
         "model_comparison": comparison,
         "calibrated_test_metrics": calibrated_metrics,
-    })
+    }, artifact_dir=artifact_dir)
 
     from ml.explainability.shap_explainer import PredictionExplainer
 
@@ -200,7 +204,7 @@ def train_disease_model(
     )
     evaluate.save_diagnostic_plots(
         disease.value, y_test.to_numpy(), y_prob_calibrated,
-        explainer.global_importances(), PLOT_DIR, threshold=positive_rate,
+        explainer.global_importances(), plot_dir, threshold=positive_rate,
     )
     return calibrated_metrics
 
@@ -210,33 +214,50 @@ def _persist(
     calibrated: CalibratedClassifierCV,
     base_pipeline: Pipeline,
     X_train: pd.DataFrame,
-    metrics: dict,
+    metrics: dict, *, artifact_dir: Path,
 ) -> None:
-    ARTIFACT_DIR.mkdir(parents=True, exist_ok=True)
-    joblib.dump(calibrated, ARTIFACT_DIR / f"{disease.value}_model.joblib")
-    joblib.dump(base_pipeline, ARTIFACT_DIR / f"{disease.value}_explainer_model.joblib")
+    artifact_dir.mkdir(parents=True, exist_ok=True)
+    joblib.dump(calibrated, artifact_dir / f"{disease.value}_model.joblib")
+    joblib.dump(base_pipeline, artifact_dir / f"{disease.value}_explainer_model.joblib")
     background = X_train.sample(min(200, len(X_train)), random_state=RANDOM_STATE)
-    joblib.dump(background, ARTIFACT_DIR / f"{disease.value}_background.joblib")
-    with open(ARTIFACT_DIR / f"{disease.value}_metrics.json", "w") as fh:
+    joblib.dump(background, artifact_dir / f"{disease.value}_background.joblib")
+    with open(artifact_dir / f"{disease.value}_metrics.json", "w") as fh:
         json.dump(metrics, fh, indent=2)
-    logger.info("[%s] artifacts written to %s", disease.value, ARTIFACT_DIR)
+    logger.info("[%s] artifacts written to %s", disease.value, artifact_dir)
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     parser = argparse.ArgumentParser(description="Train chronic-disease risk models")
     parser.add_argument("--sample-size", type=int, default=60_000,
                         help="cap on tuning rows (0 = use everything)")
-    parser.add_argument("--no-download", action="store_true",
-                        help="skip network download; use cache or synthetic data")
-    args = parser.parse_args()
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--no-download", action="store_true",
+                        help="require a valid cached survey; never use synthetic data")
+    source.add_argument("--synthetic", action="store_true",
+                        help="explicit offline training with isolated smoke artifacts")
+    args = parser.parse_args(argv)
 
-    frame = data_loader.load_dataset(allow_download=not args.no_download)
+    try:
+        frame, dataset_source = data_loader.load_dataset(
+            allow_download=not args.no_download, synthetic=args.synthetic,
+        )
+    except RuntimeError as exc:
+        parser.error(str(exc))
+
+    artifact_dir, plot_dir = ARTIFACT_DIR, PLOT_DIR
+    if dataset_source == "synthetic":
+        artifact_dir, plot_dir = SMOKE_DIR / "artifacts", SMOKE_DIR / "plots"
+    logger.info("Dataset source: %s; outputs: %s, %s",
+                dataset_source, artifact_dir, plot_dir)
     frame = clean_training_frame(frame)
     logger.info("Training frame: %d rows", len(frame))
 
     for disease in schema.Disease:
-        metrics = train_disease_model(frame, disease, args.sample_size or None)
+        metrics = train_disease_model(
+            frame, disease, args.sample_size or None, dataset_source=dataset_source,
+            artifact_dir=artifact_dir, plot_dir=plot_dir,
+        )
         logger.info("[%s] final calibrated test metrics: %s", disease.value, metrics)
 
 
