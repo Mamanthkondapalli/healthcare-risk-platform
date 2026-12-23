@@ -64,6 +64,7 @@ def test_training_produces_artifacts_and_metrics(trained_artifacts):
         metrics = json.loads(
             (trained_artifacts / f"{disease.value}_metrics.json").read_text()
         )
+        assert metrics["dataset_source"] == "synthetic"
         assert metrics["best_model"] in {
             "logistic_regression", "random_forest", "gradient_boosting", "xgboost",
         }
