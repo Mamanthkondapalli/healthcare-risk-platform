@@ -1,12 +1,7 @@
-"""Dataset acquisition with a three-tier fallback.
+"""Acquisition for explicit survey and synthetic training modes.
 
-1. Local cached CSV (``data/raw/cdc_brfss.csv``)
-2. Download from the UCI Machine Learning Repository (CDC Diabetes
-   Health Indicators, dataset 891 — BRFSS 2015, ~253k respondents)
-3. Synthetic clinically-realistic cohort
-
-The synthetic tier exists so CI and offline environments never touch
-the network: model quality tests must be deterministic forever.
+The survey path uses a schema-valid local cache or a UCI download; it
+never substitutes generated data. Synthetic data is opt-in.
 """
 
 from __future__ import annotations
@@ -30,27 +25,51 @@ CACHE_PATH = DATA_DIR / "cdc_brfss.csv"
 REQUIRED_COLUMNS = set(schema.BRFSS_COLUMN_MAP) | {"Age"} | set(schema.TARGET_COLUMNS.values())
 
 
-def load_dataset(allow_download: bool = True, synthetic_rows: int = 20_000) -> pd.DataFrame:
-    """Return the BRFSS frame in canonical form (features + both targets).
+def load_dataset(
+    allow_download: bool = True, synthetic_rows: int = 20_000, *,
+    synthetic: bool = False,
+) -> tuple[pd.DataFrame, str]:
+    """Return canonical data and its acquisition source, without fallback."""
+    if synthetic:
+        return generate_synthetic_cohort(synthetic_rows), "synthetic"
 
-    Falls back tier by tier; the returned frame always has the columns
-    ``schema.RAW_NUMERIC + schema.RAW_BINARY`` plus both target columns.
-    """
     raw = _load_cached()
-    if raw is None and allow_download:
+    if raw is not None:
+        return brfss_to_canonical(raw), "brfss_cache"
+    if allow_download:
         raw = _download_uci()
-    if raw is None:
-        logger.warning("Falling back to synthetic cohort (%d rows)", synthetic_rows)
-        raw = generate_synthetic_cohort(synthetic_rows)
-        return raw  # already canonical
-    return brfss_to_canonical(raw)
+        if raw is not None:
+            return brfss_to_canonical(raw), "brfss_uci_download"
+    raise RuntimeError(
+        "No valid BRFSS dataset available. Provide a valid cached CSV or "
+        "allow a UCI download. For offline testing, explicitly use --synthetic."
+    )
+
+
+def _validate_survey(frame: pd.DataFrame) -> None:
+    missing = REQUIRED_COLUMNS - set(frame.columns)
+    if missing or frame.empty:
+        raise ValueError(f"Empty survey or missing columns: {sorted(missing)}")
+    for column in schema.TARGET_COLUMNS.values():
+        if not frame[column].isin([0, 1]).all() or frame[column].nunique() != 2:
+            raise ValueError(f"Invalid binary target: {column}")
+    if not frame["Age"].isin(schema.BRFSS_AGE_MIDPOINTS).all():
+        raise ValueError("Invalid survey age category")
+    # Check numeric conversion before returning/caching an unusable frame.
+    brfss_to_canonical(frame)
 
 
 def _load_cached() -> pd.DataFrame | None:
-    if CACHE_PATH.exists():
+    if not CACHE_PATH.exists():
+        return None
+    try:
         logger.info("Loading cached dataset from %s", CACHE_PATH)
-        return pd.read_csv(CACHE_PATH)
-    return None
+        frame = pd.read_csv(CACHE_PATH)
+        _validate_survey(frame)
+        return frame
+    except (OSError, ValueError, TypeError):
+        logger.exception("Cached survey CSV is invalid")
+        return None
 
 
 def _download_uci() -> pd.DataFrame | None:
@@ -64,16 +83,13 @@ def _download_uci() -> pd.DataFrame | None:
         response = requests.get(UCI_CSV_URL, timeout=DOWNLOAD_TIMEOUT_SECONDS)
         response.raise_for_status()
         frame = pd.read_csv(io.BytesIO(response.content))
-        missing = REQUIRED_COLUMNS - set(frame.columns)
-        if missing:
-            logger.error("Downloaded CSV is missing columns: %s", sorted(missing))
-            return None
+        _validate_survey(frame)
         DATA_DIR.mkdir(parents=True, exist_ok=True)
         frame.to_csv(CACHE_PATH, index=False)
         logger.info("Cached %d rows to %s", len(frame), CACHE_PATH)
         return frame
     except Exception:  # noqa: BLE001 — any network failure falls through
-        logger.exception("Dataset download failed; will fall back")
+        logger.exception("Dataset download failed")
     return None
 
 
