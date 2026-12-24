@@ -49,8 +49,11 @@ def engineer_features(df: pd.DataFrame) -> pd.DataFrame:
     """
     df = df.copy()
 
-    df["bmi_category"] = df["bmi"].map(bmi_category)
-    df["age_group"] = df["age_years"].map(age_group)
+    # Missing inputs must not turn into the highest category.
+    df["bmi_category"] = df["bmi"].map(bmi_category, na_action="ignore").astype(object)
+    df["age_group"] = df["age_years"].map(age_group, na_action="ignore").astype(object)
+    for column in schema.CATEGORICAL_FEATURES:
+        df[column] = df[column].where(df[column].notna(), np.nan)
 
     # Smoking risk: smoking compounds with age.
     age_scale = np.clip((df["age_years"] - 30) / 40, 0, 1)
@@ -60,7 +63,7 @@ def engineer_features(df: pd.DataFrame) -> pd.DataFrame:
     df["exercise_score"] = df["phys_activity"].astype(float)
 
     # Lifestyle risk score: additive burden of modifiable risk factors.
-    obese = (df["bmi"] >= 30).astype(float)
+    obese = (df["bmi"] >= 30).astype(float).where(df["bmi"].notna())
     df["lifestyle_risk_score"] = (
         2.0 * df["smoker"] + 1.5 * (1 - df["phys_activity"]) + 1.0 * obese
     )
