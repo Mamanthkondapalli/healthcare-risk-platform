@@ -107,21 +107,25 @@ def candidate_specs(positive_rate: float) -> list[CandidateSpec]:
     return specs
 
 
+def split_labeled_features(frame: pd.DataFrame, disease: schema.Disease):
+    """Build a holdout without learning any statistics from either split."""
+    target = schema.TARGET_COLUMNS[disease]
+    # Labels are never imputed; retain only known binary outcomes.
+    frame = clean_training_frame(frame[frame[target].isin([0, 1])])
+    features = engineer_features(frame)
+    X = features[schema.MODEL_FEATURES]
+    y = features[target].astype(int)
+    return train_test_split(
+        X, y, test_size=0.2, stratify=y, random_state=RANDOM_STATE
+    )
+
+
 def train_disease_model(
     frame: pd.DataFrame, disease: schema.Disease, sample_size: int | None, *,
     dataset_source: str, artifact_dir: Path, plot_dir: Path,
 ) -> dict:
     """Train, select, calibrate and persist the model for one disease."""
-    target = schema.TARGET_COLUMNS[disease]
-    frame = frame.dropna(subset=[target])
-
-    features = engineer_features(frame)
-    X = features[schema.MODEL_FEATURES]
-    y = features[target].astype(int)
-
-    X_train, X_test, y_train, y_test = train_test_split(
-        X, y, test_size=0.2, stratify=y, random_state=RANDOM_STATE
-    )
+    X_train, X_test, y_train, y_test = split_labeled_features(frame, disease)
 
     # Cap the tuning set so hyperparameter search stays tractable on the
     # 253k-row BRFSS frame; the winning configuration is refit on the cap.
@@ -188,6 +192,7 @@ def train_disease_model(
     _persist(disease, calibrated, best_pipeline, X_train, {
         "disease": disease.value,
         "dataset_source": dataset_source,
+        "preprocessing_version": "fixed_bounds_fold_local_v1",
         "best_model": best_name,
         "selected_by": "cross-validated ROC AUC",
         "training_rows": int(len(X_train)),
@@ -250,8 +255,7 @@ def main(argv: list[str] | None = None) -> None:
         artifact_dir, plot_dir = SMOKE_DIR / "artifacts", SMOKE_DIR / "plots"
     logger.info("Dataset source: %s; outputs: %s, %s",
                 dataset_source, artifact_dir, plot_dir)
-    frame = clean_training_frame(frame)
-    logger.info("Training frame: %d rows", len(frame))
+    logger.info("Input frame: %d rows", len(frame))
 
     for disease in schema.Disease:
         metrics = train_disease_model(

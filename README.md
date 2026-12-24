@@ -123,11 +123,12 @@ erDiagram
 ## ML Pipeline
 
 1. **Load** — valid cached CSV → UCI download (30 s timeout); missing survey data stops training. Explicit synthetic mode is separate.
-2. **Clean** — median/mode imputation, physiological-bounds filtering, 3×IQR outlier removal
+2. **Clean** — fixed measurement validity bounds and known binary labels; no pooled IQR filter or imputation. Missing predictors remain missing.
 3. **Engineer** — BMI category, blood-pressure category, age groups, lifestyle risk score,
    smoking risk (age-compounded), exercise score, metabolic risk index
-4. **Preprocess** — median imputation + standard scaling (numeric), one-hot encoding
-   (categorical), fitted inside the model pipeline so CV never leaks
+4. **Preprocess** — median imputation + standard scaling (numeric), mode imputation
+   (binary), explicit Unknown category for missing categorical inputs, and one-hot
+   encoding. Imputation and scaling are fitted inside each CV/calibration fold.
 5. **Tune** — `RandomizedSearchCV` (3-fold stratified, ROC AUC) over four model families:
    Logistic Regression, Random Forest, Gradient Boosting, XGBoost
 6. **Select** — best cross-validated ROC AUC (the test set plays no part in selection)
@@ -137,7 +138,7 @@ erDiagram
 
 ### Results (253,680 BRFSS respondents, 20% held-out test set)
 
-These are previously recorded benchmark results. The checked-in metrics predate the new dataset-source field; this change does not retrain or independently validate those results.
+These are previously recorded benchmark results. The checked-in metrics predate the new dataset-source field; these artifacts also predate the holdout-isolation fix. Historical results have not been rerun under the new preprocessing protocol.
 
 **Model comparison (cross-validated ROC AUC → held-out test ROC AUC)**
 
@@ -266,7 +267,8 @@ This uses generated data and saves models, metrics, and plots under
 It does not install a synthetic model in the dashboard. New metrics record
 `dataset_source` as `brfss_cache`, `brfss_uci_download`, or `synthetic`;
 a cache label records the acquisition path, not independent verification
-of its origin. Older reports predate this field and are unchanged.
+of its origin. Newly trained reports also record `preprocessing_version` as
+`fixed_bounds_fold_local_v1`. Older reports remain unchanged.
 
 Database migrations are managed with Alembic (Flask-Migrate):
 

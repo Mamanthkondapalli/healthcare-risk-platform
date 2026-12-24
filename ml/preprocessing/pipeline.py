@@ -20,14 +20,18 @@ def build_preprocessor() -> ColumnTransformer:
     """Build the shared preprocessing transformer over the canonical schema."""
     numeric = Pipeline(
         [
-            ("impute", SimpleImputer(strategy="median")),
+            ("impute", SimpleImputer(strategy="median", keep_empty_features=True)),
             ("scale", StandardScaler()),
         ]
     )
-    binary = Pipeline([("impute", SimpleImputer(strategy="most_frequent"))])
+    binary = Pipeline(
+        [("impute", SimpleImputer(strategy="most_frequent", keep_empty_features=True))]
+    )
     categorical = Pipeline(
         [
-            ("impute", SimpleImputer(strategy="most_frequent")),
+            ("impute", SimpleImputer(
+                strategy="constant", fill_value="Unknown", keep_empty_features=True
+            )),
             ("onehot", OneHotEncoder(handle_unknown="ignore")),
         ]
     )

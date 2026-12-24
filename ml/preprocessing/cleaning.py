@@ -1,9 +1,8 @@
-"""Training-time data cleaning: missing values and outlier removal.
+"""Row-local validity checks for training data.
 
-Row-dropping operations live here (outside the sklearn pipeline)
-because a fitted pipeline must never drop rows at inference time.
-Value-level imputation is *also* built into the sklearn pipeline as a
-safety net for unseen data.
+Only fixed bounds may be applied before the train/test split. Missing
+predictors remain missing until an imputer fitted on a training fold
+handles them. No pooled statistics may influence row eligibility.
 """
 
 from __future__ import annotations
@@ -22,7 +21,10 @@ PLAUSIBLE_BOUNDS: dict[str, tuple[float, float]] = {
 
 
 def impute_missing(df: pd.DataFrame) -> pd.DataFrame:
-    """Impute missing values: median for numeric, mode for binary columns."""
+    """Standalone descriptive-data imputation; never use before evaluation.
+
+    The model training path uses fold-local sklearn imputers instead.
+    """
     df = df.copy()
     for column in df.columns:
         if df[column].isna().any():
@@ -37,27 +39,23 @@ def impute_missing(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def remove_outliers(df: pd.DataFrame) -> pd.DataFrame:
-    """Drop rows with physiologically implausible values, then IQR-trim BMI.
+    """Drop out-of-bounds measurements using fixed validity limits.
 
-    The IQR fence uses 3×IQR (extreme outliers only) so legitimate
-    clinical extremes are kept.
+    Missing values are retained for fold-local imputation. Preserve the
+    original index so evaluation can audit which source rows survived.
     """
     df = df.copy()
     before = len(df)
 
     for column, (lower, upper) in PLAUSIBLE_BOUNDS.items():
         if column in df.columns:
-            df = df[(df[column] >= lower) & (df[column] <= upper)]
-
-    if "bmi" in df.columns:
-        q1, q3 = df["bmi"].quantile([0.25, 0.75])
-        iqr = q3 - q1
-        df = df[(df["bmi"] >= q1 - 3 * iqr) & (df["bmi"] <= q3 + 3 * iqr)]
+            values = df[column]
+            df = df[values.isna() | values.between(lower, upper)]
 
     logger.info("Outlier removal dropped %d of %d rows", before - len(df), before)
-    return df.reset_index(drop=True)
+    return df
 
 
 def clean_training_frame(df: pd.DataFrame) -> pd.DataFrame:
-    """Full training-time cleaning: imputation followed by outlier removal."""
-    return remove_outliers(impute_missing(df))
+    """Apply only row-local checks; never learn from the combined frame."""
+    return remove_outliers(df)
