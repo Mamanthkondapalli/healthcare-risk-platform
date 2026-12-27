@@ -192,7 +192,7 @@ prevalence operating threshold, and global feature importances.
 
 ## REST API
 
-All endpoints require an authenticated session. Mutating endpoints require the
+All `/api/v1` endpoints require an authenticated session. Mutating endpoints require the
 `provider` role; deletion requires `admin`.
 
 | Method | Path | Description |
@@ -204,7 +204,8 @@ All endpoints require an authenticated session. Mutating endpoints require the
 | `PUT` | `/api/v1/patients/<id>` | Partial update (BMI recomputed server-side) |
 | `DELETE` | `/api/v1/patients/<id>` | Delete patient + predictions (admin) |
 | `GET` | `/api/v1/analytics` | All dashboard aggregates |
-| `GET` | `/health` | Unauthenticated liveness probe |
+| `GET` | `/health` | Unauthenticated liveness probe (independent of model files) |
+| `GET` | `/ready` | Unauthenticated structural serving-artifact preflight (200 ready / 503 not ready) |
 
 <details>
 <summary>Example: POST /api/v1/predict response</summary>
@@ -232,6 +233,39 @@ All endpoints require an authenticated session. Mutating endpoints require the
 }
 ```
 </details>
+
+### Serving artifact readiness
+
+The model service needs four files **per disease**: the calibrated model,
+explainer model, background sample (joblib files), and metrics JSON. A file
+presence check for the two calibrated models alone could accept a half-copied
+release and fail later when building explanations. The shared structural
+preflight now requires all eight regular, nonempty, readable files and checks
+that each UTF-8 metrics JSON object names the expected disease and contains a
+finite numeric `positive_rate` strictly between zero and one. Older metrics
+without new provenance fields are still supported.
+
+```bash
+python -m ml.inference.artifact_check
+# For an independently generated synthetic training bundle:
+python -m ml.inference.artifact_check --artifact-dir data/synthetic_runs/artifacts
+```
+
+The command emits deterministic JSON with component/reason codes (no paths or
+raw file contents); exit 0 means structurally complete, exit 2 means blocked.
+A missing explainer or malformed metrics JSON now makes `GET /ready` and the
+authenticated JSON prediction request return 503 before model loading or
+prediction persistence. `GET /health` remains a liveness-only 200 response.
+The readiness endpoint reports only aggregate status; use the local CLI for
+diagnostics. The successful prediction response is unchanged.
+
+This is **structural on-disk preflight**, not a guarantee of model integrity,
+joblib compatibility, database readiness, clinical validity or a successful
+prediction. It deliberately does not deserialize pickles (only trusted
+artifacts should ever be loaded). Keep artifacts immutable during serving,
+validate the actual model independently and restart workers after replacing
+the bundle; the process caches loaded models. Do not use this as a hot-reload
+or atomic publication protocol.
 
 ## Getting Started
 

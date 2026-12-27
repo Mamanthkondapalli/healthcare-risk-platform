@@ -24,13 +24,11 @@ import joblib
 import pandas as pd
 
 from ml.explainability.shap_explainer import PredictionExplainer
+from ml.inference.artifact_check import ARTIFACT_DIR, check_artifact_bundle
 from ml.preprocessing import schema
 from ml.preprocessing.feature_engineering import bp_category, engineer_features
 
 logger = logging.getLogger(__name__)
-
-ARTIFACT_DIR = Path(__file__).resolve().parents[1] / "models" / "artifacts"
-
 
 @dataclass(frozen=True)
 class PatientInput:
@@ -95,11 +93,8 @@ class RiskPredictor:
     # -- artifact access ----------------------------------------------------
 
     def is_ready(self) -> bool:
-        """True when trained artifacts exist for every disease."""
-        return all(
-            (self._artifact_dir / f"{d.value}_model.joblib").exists()
-            for d in schema.Disease
-        )
+        """True when the on-disk serving bundle passes structural preflight."""
+        return check_artifact_bundle(self._artifact_dir)["status"] == "ready"
 
     def _model(self, disease: schema.Disease):
         with self._lock:
@@ -125,7 +120,7 @@ class RiskPredictor:
         path = self._artifact_dir / f"{disease.value}_metrics.json"
         if not path.exists():
             return None
-        return json.loads(path.read_text())
+        return json.loads(path.read_text(encoding="utf-8"))
 
     def _baseline_rate(self, disease: schema.Disease) -> float | None:
         """Training-set prevalence, used for prevalence-relative risk bands."""

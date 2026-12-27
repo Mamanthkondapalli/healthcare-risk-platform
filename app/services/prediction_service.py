@@ -15,6 +15,11 @@ logger = logging.getLogger(__name__)
 
 class PredictionService:
     @staticmethod
+    def models_ready() -> bool:
+        """Structural model-bundle readiness, not full application health."""
+        return get_predictor().is_ready()
+
+    @staticmethod
     def patient_to_input(patient: Patient) -> PatientInput:
         """Map an ORM patient onto the ML input contract."""
         return PatientInput(
@@ -41,7 +46,7 @@ class PredictionService:
         predictor = get_predictor()
         if not predictor.is_ready():
             raise RuntimeError(
-                "Model artifacts missing — run `python -m ml.training.train` first"
+                "Model artifact bundle incomplete or invalid — contact the operator"
             )
 
         results: list[PredictionResult] = predictor.predict_all(
