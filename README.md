@@ -251,21 +251,61 @@ python -m ml.inference.artifact_check
 python -m ml.inference.artifact_check --artifact-dir data/synthetic_runs/artifacts
 ```
 
-The command emits deterministic JSON with component/reason codes (no paths or
-raw file contents); exit 0 means structurally complete, exit 2 means blocked.
-A missing explainer or malformed metrics JSON now makes `GET /ready` and the
-authenticated JSON prediction request return 503 before model loading or
-prediction persistence. `GET /health` remains a liveness-only 200 response.
-The readiness endpoint reports only aggregate status; use the local CLI for
-diagnostics. The successful prediction response is unchanged.
+The structural command emits deterministic JSON with component/reason codes
+(no paths or raw file contents); exit 0 means structurally complete and exit 2
+means blocked. It remains useful for diagnosing legacy bundles, even though it
+does not establish that the files belong to the same trained release.
 
-This is **structural on-disk preflight**, not a guarantee of model integrity,
-joblib compatibility, database readiness, clinical validity or a successful
-prediction. It deliberately does not deserialize pickles (only trusted
-artifacts should ever be loaded). Keep artifacts immutable during serving,
-validate the actual model independently and restart workers after replacing
-the bundle; the process caches loaded models. Do not use this as a hot-reload
-or atomic publication protocol.
+### Model release identity and compatibility
+
+Training now publishes `release_manifest.json` only after both diseases'
+models, explainers, background samples, metrics and plots are generated
+successfully. The manifest binds an exact allowlist of eight artifact filenames
+to their SHA-256 hashes and byte counts, the ordered model-feature contract,
+and the training Python major/minor and six ML distribution versions. Its
+release ID is the SHA-256 of the canonical manifest payload (excluding the ID
+itself). Identical artifact bytes and compatibility metadata give the same ID;
+this is not a promise that two training runs generate identical bytes.
+
+```bash
+# Re-train legacy artifacts; do not manufacture a marker for unknown files.
+python -m ml.training.train --no-download
+python -m ml.inference.release_manifest
+# Or inspect a separately trained, offline synthetic release:
+python -m ml.training.train --synthetic --sample-size 3000
+python -m ml.inference.release_manifest --artifact-dir data/synthetic_runs/artifacts
+```
+
+The strict check returns a release ID and deterministic reason codes with exit
+0 (verified) or 2 (blocked). Replacing even a same-length, valid JSON metric
+file from another release can pass the structural check but fails the strict
+digest check. Missing, malformed, extra/unknown manifest entries and feature or
+runtime-version mismatches also block. Neither verifier deserializes joblib.
+
+The prediction service now requires the strict manifest, and pins its verified
+release ID for the life of the serving process. A changed but otherwise valid
+manifest requires a worker restart rather than silently mixing cached models
+with new metadata. A missing or invalid release makes `GET /ready` and
+authenticated predictions return 503 without writing prediction rows;
+`GET /health` stays a liveness-only 200. The readiness endpoint reports only
+aggregate status; use the CLI for reason codes. Successful responses are
+unchanged. For legacy on-disk artifacts without a manifest, stop serving and
+retrain before restart; Docker startup verifies the release and fails rather
+than blessing an unknown bundle.
+
+This is local, read-only consistency checking against a **trusted manifest**,
+not a signature, proof of training-data lineage, safe-pickle validation, full
+runtime compatibility guarantee, clinical validity or database readiness.
+Hashes cover the eight serving files, not diagnostic plots or the source
+dataset. The training process removes the previous completion marker before
+in-place fitting and publishes the new marker with an atomic file rename; an
+interrupted run is therefore blocked, not automatically rolled back. Stop
+serving before retraining, use a single writer, keep the directory immutable
+while serving, and restart workers for any replacement. The checker reads the
+whole artifact set on each readiness/inference call, so this small local demo
+trades IO for explicit verification; a production serving system should use
+immutable versioned directories and verified promotion rather than hot-reload
+or rely on this as a TOCTOU-safe publication protocol.
 
 ## Getting Started
 

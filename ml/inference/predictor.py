@@ -24,7 +24,8 @@ import joblib
 import pandas as pd
 
 from ml.explainability.shap_explainer import PredictionExplainer
-from ml.inference.artifact_check import ARTIFACT_DIR, check_artifact_bundle
+from ml.inference.artifact_check import ARTIFACT_DIR
+from ml.inference.release_manifest import check_release_bundle
 from ml.preprocessing import schema
 from ml.preprocessing.feature_engineering import bp_category, engineer_features
 
@@ -89,12 +90,25 @@ class RiskPredictor:
         self._models: dict[schema.Disease, object] = {}
         self._explainers: dict[schema.Disease, PredictionExplainer] = {}
         self._lock = threading.Lock()
+        self._release_id: str | None = None
 
     # -- artifact access ----------------------------------------------------
 
     def is_ready(self) -> bool:
-        """True when the on-disk serving bundle passes structural preflight."""
-        return check_artifact_bundle(self._artifact_dir)["status"] == "ready"
+        """Require a verified release and pin its identity for this process."""
+        with self._lock:
+            report = check_release_bundle(self._artifact_dir)
+            if report["status"] != "ready":
+                return False
+            if self._release_id is None:
+                self._release_id = report["release_id"]
+            return self._release_id == report["release_id"]
+
+    def _require_ready(self) -> None:
+        if not self.is_ready():
+            raise RuntimeError(
+                "Model artifact bundle incomplete or invalid — contact the operator"
+            )
 
     def _model(self, disease: schema.Disease):
         with self._lock:
@@ -131,6 +145,10 @@ class RiskPredictor:
 
     def predict(self, patient: PatientInput, disease: schema.Disease) -> PredictionResult:
         """Calibrated probability + adjusted risk band + top features."""
+        self._require_ready()
+        return self._predict(patient, disease)
+
+    def _predict(self, patient: PatientInput, disease: schema.Disease) -> PredictionResult:
         row = engineer_features(self._to_canonical(patient))
         probability = float(
             self._model(disease).predict_proba(row[schema.MODEL_FEATURES])[0, 1]
@@ -151,7 +169,8 @@ class RiskPredictor:
         )
 
     def predict_all(self, patient: PatientInput) -> list[PredictionResult]:
-        return [self.predict(patient, disease) for disease in schema.Disease]
+        self._require_ready()
+        return [self._predict(patient, disease) for disease in schema.Disease]
 
     # -- internals ----------------------------------------------------------
 
