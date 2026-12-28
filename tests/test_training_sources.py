@@ -88,7 +88,9 @@ class TrainingSourcesTest(unittest.TestCase):
         survey_fixture().to_csv(self.cache, index=False)
         with patch.object(data_loader, "_download_uci") as download, patch.object(
             data_loader, "_load_cached"
-        ) as cached, patch.object(train, "train_disease_model") as fit:
+        ) as cached, patch.object(train, "train_disease_model") as fit, patch.object(
+            train, "publish_manifest"
+        ) as publish:
             train.main(["--synthetic", "--sample-size", "100"])
             cached.assert_not_called()
             download.assert_not_called()
@@ -98,18 +100,20 @@ class TrainingSourcesTest(unittest.TestCase):
                 self.assertEqual(call.kwargs["artifact_dir"], self.smoke / "artifacts")
                 self.assertEqual(call.kwargs["plot_dir"], self.smoke / "plots")
             self.assert_benchmark_unchanged()
+            publish.assert_called_once_with(self.smoke / "artifacts")
 
     def test_survey_cli_targets_benchmark_paths(self):
         survey_fixture().to_csv(self.cache, index=False)
         with patch.object(train, "clean_training_frame", side_effect=lambda x: x), patch.object(
             train, "train_disease_model"
-        ) as fit:
+        ) as fit, patch.object(train, "publish_manifest") as publish:
             train.main(["--no-download"])
             self.assertEqual(fit.call_count, len(schema.Disease))
             for call in fit.call_args_list:
                 self.assertEqual(call.kwargs["dataset_source"], "brfss_cache")
                 self.assertEqual(call.kwargs["artifact_dir"], self.artifacts)
                 self.assertEqual(call.kwargs["plot_dir"], self.plots)
+            publish.assert_called_once_with(self.artifacts)
 
 if __name__ == "__main__":
     unittest.main()

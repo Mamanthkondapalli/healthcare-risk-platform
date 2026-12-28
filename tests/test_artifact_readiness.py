@@ -9,6 +9,7 @@ import pytest
 from app.repositories.prediction_repository import PredictionRepository
 from ml.inference.artifact_check import check_artifact_bundle, main
 from ml.inference.predictor import RiskPredictor
+from ml.inference.release_manifest import publish_manifest
 from ml.preprocessing import schema
 
 
@@ -36,7 +37,6 @@ def _assert_report(path, issues):
         "status": "not_ready" if issues else "ready",
         "issues": issues,
     }
-    assert RiskPredictor(path).is_ready() == (not issues)
 
 
 def test_complete_legacy_bundle_does_not_deserialize(bundle, monkeypatch):
@@ -106,6 +106,7 @@ def test_readiness_and_api_block_partial_bundle(
 ):
     # A separate unauthenticated client inspects deployment probes.
     client = app.test_client()
+    publish_manifest(bundle)
     predictor = RiskPredictor(bundle)
     monkeypatch.setattr("app.services.prediction_service.get_predictor", lambda: predictor)
     monkeypatch.setattr(

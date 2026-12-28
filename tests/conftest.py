@@ -85,18 +85,19 @@ def patient(app):
 def trained_artifacts(tmp_path_factory) -> Path:
     """Train small real models on synthetic data once per test session."""
     import ml.training.train as train_module
-    from ml.preprocessing import schema
     from ml.training.data_loader import generate_synthetic_cohort
 
-    artifact_dir = tmp_path_factory.mktemp("artifacts")
-    plot_dir = tmp_path_factory.mktemp("plots")
+    smoke_dir = tmp_path_factory.mktemp("synthetic-run")
     frame = generate_synthetic_cohort(3000)
-    for disease in schema.Disease:
-        train_module.train_disease_model(
-            frame, disease, sample_size=None, dataset_source="synthetic",
-            artifact_dir=artifact_dir, plot_dir=plot_dir,
+    # Exercise the real training entry point, including complete release
+    # publication, but use a small deterministic cohort and temp output.
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(train_module, "SMOKE_DIR", smoke_dir)
+        patch.setattr(
+            train_module.data_loader, "load_dataset", lambda **_: (frame, "synthetic"),
         )
-    return artifact_dir
+        train_module.main(["--synthetic", "--sample-size", "0"])
+    return smoke_dir / "artifacts"
 
 
 @pytest.fixture()
