@@ -25,6 +25,7 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.model_selection import RandomizedSearchCV, StratifiedKFold, train_test_split
 from sklearn.pipeline import Pipeline
 
+from ml.inference.release_manifest import invalidate_manifest, publish_manifest
 from ml.preprocessing import schema
 from ml.preprocessing.cleaning import clean_training_frame
 from ml.preprocessing.feature_engineering import engineer_features
@@ -222,6 +223,7 @@ def _persist(
     metrics: dict, *, artifact_dir: Path,
 ) -> None:
     artifact_dir.mkdir(parents=True, exist_ok=True)
+    invalidate_manifest(artifact_dir)
     joblib.dump(calibrated, artifact_dir / f"{disease.value}_model.joblib")
     joblib.dump(base_pipeline, artifact_dir / f"{disease.value}_explainer_model.joblib")
     background = X_train.sample(min(200, len(X_train)), random_state=RANDOM_STATE)
@@ -257,12 +259,15 @@ def main(argv: list[str] | None = None) -> None:
                 dataset_source, artifact_dir, plot_dir)
     logger.info("Input frame: %d rows", len(frame))
 
+    # Do not serve a previous completion marker while training in place.
+    invalidate_manifest(artifact_dir)
     for disease in schema.Disease:
         metrics = train_disease_model(
             frame, disease, args.sample_size or None, dataset_source=dataset_source,
             artifact_dir=artifact_dir, plot_dir=plot_dir,
         )
         logger.info("[%s] final calibrated test metrics: %s", disease.value, metrics)
+    logger.info("Published model release %s", publish_manifest(artifact_dir))
 
 
 if __name__ == "__main__":
