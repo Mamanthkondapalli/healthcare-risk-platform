@@ -14,6 +14,8 @@ venv/
 
 # ML artifacts (retrainable; keep metrics for the dashboard)
 ml/models/artifacts/*.joblib
+ml/models/artifacts/release_manifest.json
+ml/models/artifacts/.release-*
 data/raw/
 data/synthetic_runs/
 
