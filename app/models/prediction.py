@@ -26,6 +26,8 @@ class Prediction(db.Model):
     # an extra table; it is written once and never updated in place.
     top_features: Mapped[list] = mapped_column(db.JSON, default=list)
     clinical_adjustments: Mapped[list] = mapped_column(db.JSON, default=list)
+    # Legacy rows predate verified model releases: NULL means unknown, never backfilled.
+    model_release_id: Mapped[str | None] = mapped_column(db.String(64), nullable=True)
 
     patient: Mapped["Patient"] = relationship(back_populates="predictions")  # noqa: F821
 
@@ -39,6 +41,7 @@ class Prediction(db.Model):
             "risk_level": self.risk_level,
             "top_features": self.top_features,
             "clinical_adjustments": self.clinical_adjustments,
+            "model_release_id": self.model_release_id,
         }
 
     def __repr__(self) -> str:

@@ -182,6 +182,10 @@ def test_post_cache_tamper_and_valid_replacement_need_safe_restart(
     assert first.status_code == 200
     assert PredictionRepository.count() == 2
     initial_id = release.check_release_bundle(bundle)["release_id"]
+    assert {item["model_release_id"] for item in first.get_json()["predictions"]} == {initial_id}
+    original_rows = {row.id: row.to_dict() for row in PredictionRepository.for_patient(patient_id)}
+    assert len(original_rows) == 2
+    assert {row["model_release_id"] for row in original_rows.values()} == {initial_id}
 
     metrics = bundle / "diabetes_metrics.json"
     original = metrics.read_bytes()
@@ -195,7 +199,9 @@ def test_post_cache_tamper_and_valid_replacement_need_safe_restart(
         assert provider_client.get("/health").status_code == 200
         assert provider_client.get("/ready").status_code == 503
         assert provider_client.post("/api/v1/predict", json={"patient_id": patient_id}).status_code == 503
+        assert provider_client.post(f"/predictions/{patient_id}/run").status_code == 302
         assert PredictionRepository.count() == 2
+        assert {row.id: row.to_dict() for row in PredictionRepository.for_patient(patient_id)} == original_rows
 
     assert _reasons(bundle) == ["artifact_digest_mismatch"]
     blocked()
@@ -211,8 +217,13 @@ def test_post_cache_tamper_and_valid_replacement_need_safe_restart(
     blocked()
     monkeypatch.setattr("app.services.prediction_service.get_predictor", lambda: RiskPredictor(bundle))
     assert provider_client.get("/ready").status_code == 200
-    assert provider_client.post("/api/v1/predict", json={"patient_id": patient_id}).status_code == 200
+    fresh = provider_client.post("/api/v1/predict", json={"patient_id": patient_id})
+    assert fresh.status_code == 200
+    assert {item["model_release_id"] for item in fresh.get_json()["predictions"]} == {replacement_id}
     assert PredictionRepository.count() == 4
+    persisted = {row.id: row.to_dict() for row in PredictionRepository.for_patient(patient_id)}
+    assert {row_id: persisted[row_id] for row_id in original_rows} == original_rows
+    assert {row["model_release_id"] for row_id, row in persisted.items() if row_id not in original_rows} == {replacement_id}
 
 
 def test_direct_inference_also_blocks_missing_marker(bundle, monkeypatch):

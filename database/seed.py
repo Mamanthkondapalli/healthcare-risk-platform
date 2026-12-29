@@ -20,6 +20,7 @@ from app.repositories.user_repository import UserRepository
 from app.security import Role
 from app.services.auth_service import AuthService
 from app.services.patient_service import PatientService
+from database.schema import prepare_schema
 
 logger = logging.getLogger(__name__)
 
@@ -99,7 +100,7 @@ def main() -> None:
 
     app = create_app()
     with app.app_context():
-        db.create_all()
+        prepare_schema()
         seed_users()
         patients = seed_patients(args.patients)
         if args.with_predictions and patients:

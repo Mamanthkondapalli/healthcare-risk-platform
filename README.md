@@ -116,6 +116,7 @@ erDiagram
         string risk_level
         json top_features
         json clinical_adjustments
+        string model_release_id "nullable; legacy unknown"
     }
     PATIENTS ||--o{ PREDICTIONS : "has"
 ```
@@ -182,9 +183,9 @@ prevalence operating threshold, and global feature importances.
 - **Patients** — searchable list, add/edit forms with clinical validation ranges,
   detail page with prediction history
 - **Risk prediction** — both diseases per run; calibrated probability, risk band,
-  SHAP top contributing features, clinical adjustments applied (with reasons), and
-  automatically generated recommendations (activity, weight, glucose/BP monitoring,
-  diet, smoking cessation, screening)
+  SHAP top contributing features, clinical adjustments applied (with reasons), model
+  release provenance, and automatically generated recommendations (activity,
+  weight, glucose/BP monitoring, diet, smoking cessation, screening)
 - **Analytics dashboard** — Chart.js: risk distributions, disease counts, prediction
   trend, age/gender/BMI distributions, predicted-probability histograms
 - **Model performance dashboard** — model comparison table, calibrated metrics at the
@@ -197,7 +198,7 @@ All `/api/v1` endpoints require an authenticated session. Mutating endpoints req
 
 | Method | Path | Description |
 | --- | --- | --- |
-| `POST` | `/api/v1/predict` | `{"patient_id": 1}` → calibrated probabilities, risk levels, top features, recommendations for both diseases |
+| `POST` | `/api/v1/predict` | `{"patient_id": 1}` → calibrated probabilities, risk levels, top features, recommendations and model release ID for both diseases |
 | `GET` | `/api/v1/patients` | List patients (`?q=` name search) |
 | `POST` | `/api/v1/patients` | Create patient (full field set required) |
 | `GET` | `/api/v1/patients/<id>` | Fetch one patient |
@@ -208,7 +209,7 @@ All `/api/v1` endpoints require an authenticated session. Mutating endpoints req
 | `GET` | `/ready` | Unauthenticated structural serving-artifact preflight (200 ready / 503 not ready) |
 
 <details>
-<summary>Example: POST /api/v1/predict response</summary>
+<summary>Illustrative POST /api/v1/predict response (placeholder release ID)</summary>
 
 ```json
 {
@@ -219,6 +220,7 @@ All `/api/v1` endpoints require an authenticated session. Mutating endpoints req
       "risk_probability": 0.4132,
       "risk_level": "High",
       "model_risk_level": "High",
+      "model_release_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "clinical_adjustments": [
         "Fasting glucose 160 mg/dL is in the diabetic range (≥126) — risk escalated to High"
       ],
@@ -288,9 +290,9 @@ manifest requires a worker restart rather than silently mixing cached models
 with new metadata. A missing or invalid release makes `GET /ready` and
 authenticated predictions return 503 without writing prediction rows;
 `GET /health` stays a liveness-only 200. The readiness endpoint reports only
-aggregate status; use the CLI for reason codes. Successful responses are
-unchanged. For legacy on-disk artifacts without a manifest, stop serving and
-retrain before restart; Docker startup verifies the release and fails rather
+aggregate status; use the CLI for reason codes. Successful prediction responses
+retain previous fields and add `model_release_id`. For legacy on-disk artifacts
+without a manifest, stop serving and retrain before restart; Docker startup verifies the release and fails rather
 than blessing an unknown bundle.
 
 This is local, read-only consistency checking against a **trusted manifest**,
@@ -306,6 +308,34 @@ whole artifact set on each readiness/inference call, so this small local demo
 trades IO for explicit verification; a production serving system should use
 immutable versioned directories and verified promotion rather than hot-reload
 or rely on this as a TOCTOU-safe publication protocol.
+
+### Persisted prediction release provenance
+
+Each successful run attaches the exact process-pinned, verified 64-character
+model release ID to both disease results. The prediction service refuses a
+missing, malformed or inconsistent ID before writing either row. It persists
+the ID from the result (never the client's input or a new manifest lookup),
+returns it as the additive `model_release_id` field in the authenticated
+prediction JSON, and shows it on the result page and expandable patient
+prediction history. A changed verified release is still blocked on the
+old predictor; after a restart, new rows have the new release ID while
+older rows preserve their original ID. A failed release check leaves history
+unchanged.
+
+The new database column is nullable, with no default or backfill: predictions
+made before this feature are shown as **Unknown (legacy)**, not assigned the
+latest model. The ID hashes the trusted serving artifact manifest; it does not
+identify individual training records, app source/clinical adjustment code,
+or prove a clinical validation, signed artifact, model-registry lineage,
+immutable audit log or concurrent-write safety. The immutable artifact
+directory and stopped single-writer deployment assumptions above still apply.
+
+Reproduce the offline synthetic inference, authenticated API/browser and
+migration tests (no survey download, no external model or patient data):
+
+```bash
+pytest -v tests/test_prediction_provenance.py tests/test_release_manifest.py
+```
 
 ## Getting Started
 
@@ -344,12 +374,26 @@ a cache label records the acquisition path, not independent verification
 of its origin. Newly trained reports also record `preprocessing_version` as
 `fixed_bounds_fold_local_v1`. Older reports remain unchanged.
 
-Database migrations are managed with Alembic (Flask-Migrate):
+Stop serving, back up the database and run a single schema writer before
+upgrading an existing installation. The original seed command used
+`create_all()` without Alembic revision tracking, so there are two supported
+paths:
 
-```bash
-flask --app wsgi db upgrade                        # apply
-flask --app wsgi db migrate -m "description"       # autogenerate new
-```
+- Existing seed-created (unversioned) databases: rerun
+  `python -m database.seed --patients 0` before serving. It adds the nullable
+  release column if absent, leaves existing rows unchanged and does not guess
+  or stamp an Alembic history. Existing users/patients are not overwritten.
+- Fresh databases managed with Alembic, or existing databases already tracked
+  by Alembic: use `flask --app wsgi db upgrade`, then seed as usual.
+  The seeding command also applies the normal upgrade for revision-tracked
+  databases; repeated runs do not duplicate the column. Do not apply an
+  initial revision directly over an already-populated unversioned schema.
+
+The upgrade is additive, without a row rewrite or provenance backfill.
+Unexpected column schemas fail instead of being silently accepted. A schema
+downgrade intentionally removes saved release IDs and is not part of startup.
+This is a SQLite-tested migration path compatible with standard PostgreSQL
+ADD COLUMN, not a live PostgreSQL migration or full schema-validation audit.
 
 ### Tests
 
@@ -391,7 +435,7 @@ healthcare-risk-platform/
 ## Future Improvements
 
 - **Model registry & versioning** — MLflow or a models table keyed by training run,
-  with per-prediction model-version stamping
+  for immutable promotion and artifact retention (release-ID stamping is implemented)
 - **Batch re-scoring** — nightly job re-scoring the cohort when a new model is promoted
 - **Monitoring** — feature-drift detection (PSI) between live inputs and training data
 - **FHIR integration** — ingest patients from EHR systems instead of manual entry

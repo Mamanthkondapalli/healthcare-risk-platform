@@ -62,6 +62,8 @@ class PredictionResult:
     model_risk_level: str
     adjustments: list[str] = field(default_factory=list)
     top_features: list[dict] = field(default_factory=list)
+    # None is only for manually constructed/legacy results; serving pins a release.
+    model_release_id: str | None = None
 
     def to_dict(self) -> dict:
         return {
@@ -71,6 +73,7 @@ class PredictionResult:
             "model_risk_level": self.model_risk_level,
             "clinical_adjustments": self.adjustments,
             "top_features": self.top_features,
+            "model_release_id": self.model_release_id,
         }
 
 
@@ -104,11 +107,14 @@ class RiskPredictor:
                 self._release_id = report["release_id"]
             return self._release_id == report["release_id"]
 
-    def _require_ready(self) -> None:
-        if not self.is_ready():
+    def _require_ready(self) -> str:
+        if not self.is_ready() or self._release_id is None:
             raise RuntimeError(
                 "Model artifact bundle incomplete or invalid — contact the operator"
             )
+        # Once verified, the process pin is never reassigned. Carry that pin
+        # into each result instead of consulting a potentially changed manifest.
+        return self._release_id
 
     def _model(self, disease: schema.Disease):
         with self._lock:
@@ -145,10 +151,12 @@ class RiskPredictor:
 
     def predict(self, patient: PatientInput, disease: schema.Disease) -> PredictionResult:
         """Calibrated probability + adjusted risk band + top features."""
-        self._require_ready()
-        return self._predict(patient, disease)
+        release_id = self._require_ready()
+        return self._predict(patient, disease, release_id)
 
-    def _predict(self, patient: PatientInput, disease: schema.Disease) -> PredictionResult:
+    def _predict(
+        self, patient: PatientInput, disease: schema.Disease, release_id: str,
+    ) -> PredictionResult:
         row = engineer_features(self._to_canonical(patient))
         probability = float(
             self._model(disease).predict_proba(row[schema.MODEL_FEATURES])[0, 1]
@@ -166,11 +174,12 @@ class RiskPredictor:
             model_risk_level=model_level.value,
             adjustments=adjustments,
             top_features=top,
+            model_release_id=release_id,
         )
 
     def predict_all(self, patient: PatientInput) -> list[PredictionResult]:
-        self._require_ready()
-        return [self._predict(patient, disease) for disease in schema.Disease]
+        release_id = self._require_ready()
+        return [self._predict(patient, disease, release_id) for disease in schema.Disease]
 
     # -- internals ----------------------------------------------------------
 
