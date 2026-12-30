@@ -442,3 +442,65 @@ healthcare-risk-platform/
 - **Additional diseases** — stroke and kidney disease share the same BRFSS features
 - **Audit log** — immutable record of who viewed/edited each patient (HIPAA posture)
 - **Token-based API auth** — JWT for non-browser API consumers
+
+### Offline synthetic feature-drift diagnostics
+
+The synthetic training path now stores an optional, disease-specific reference
+in each existing metrics JSON, derived from the **exact post-cap training
+partition before imputation**. Test rows never contribute to the reference.
+The eight-file manifest remains unchanged in structure and hashes those
+metrics; older releases without the reference still serve exactly as before.
+Survey-mode training does not emit these optional summaries.
+
+After explicit offline synthetic training, run the read-only diagnostic:
+
+```sh
+python -m ml.training.train --synthetic --sample-size 3000
+python -m ml.monitoring --disease diabetes --scenario baseline
+python -m ml.monitoring --disease diabetes --scenario shifted
+python -m ml.monitoring --disease diabetes --scenario small
+```
+
+Use `--artifact-dir PATH` to inspect a different trusted, immutable synthetic
+bundle, and `--disease heart_disease` for that model's distinct training
+reference. A legacy, missing, malformed or mismatched release/reference is
+reported as unavailable rather than assuming stability. The diagnostic
+verifies the release and reads its metrics only, never deserializing models
+or writing reports/artifacts. This assumes a stopped writer, not atomic
+snapshotting or a signed/trusted provenance service.
+
+Each run creates a deterministic *independent* synthetic window (seed 43;
+2,000 observations for baseline/shifted, 20 for small), without labels in
+the monitoring inputs. The shifted scenario adds 8 BMI units, overwrites
+240 BMI values with 80 and removes the first 250 age values. It is a
+deliberate numerical stress fixture, not a patient scenario or a clinical
+recommendation. The generated data is never cleaned or imputed before scoring.
+
+* Numeric reference bins use training-only deciles with duplicate edges
+  collapsed. Underflow and overflow have explicit buckets; constants retain
+  a single body bucket. The final body bin includes the observed maximum.
+  Binary/categorical bins use the canonical known values, never candidate
+  categories. All-missing numeric references have no bins; valid candidate
+  counts are then explicitly unbinned.
+* PSI uses valid observations only, with 1e-6 added to each normalized
+  frequency and a second normalization before the log ratio. Missing and
+  invalid (including non-finite numeric values and unknown categories)
+  observations are counted separately on the original row denominator;
+  numeric strings that convert to finite numbers are accepted. Reported
+  numeric outside-reference rates are measured against the training min/max,
+  **not** clinical validity bounds.
+* At least 50 total rows in each sample are required for quality signals and
+  at least 50 valid rows in each sample for PSI. Unavailable PSI is JSON
+  null, not zero. PSI >= 0.10 or a missing/invalid rate increase or
+  outside-support rate >= 5 percentage points gives a watch; PSI >= 0.25
+  or a quality signal >= 10 points gives an alert. A quality alert can
+  still fire when PSI is unavailable. The overall status uses precedence
+  alert / insufficient / watch / stable.
+* Exit codes: 0 stable (only these aggregate checks found no threshold
+  crossing), 1 watch or alert, 2 insufficient or unavailable. The JSON
+  includes release identity, rows, counts, per-feature PSI and quality
+  rates. These are deliberately illustrative operational thresholds, not
+  statistically validated cutoffs, model-performance or outcome monitoring.
+  No live patient data, production monitoring, automatic retraining, clinical
+  safety or drift-to-accuracy inference is claimed. A human would investigate
+  a real shift with appropriate population, labels and governance.
