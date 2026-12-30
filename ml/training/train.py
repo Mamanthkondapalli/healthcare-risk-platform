@@ -26,6 +26,7 @@ from sklearn.model_selection import RandomizedSearchCV, StratifiedKFold, train_t
 from sklearn.pipeline import Pipeline
 
 from ml.inference.release_manifest import invalidate_manifest, publish_manifest
+from ml.monitoring import REFERENCE_KEY, build_reference
 from ml.preprocessing import schema
 from ml.preprocessing.cleaning import clean_training_frame
 from ml.preprocessing.feature_engineering import engineer_features
@@ -136,6 +137,11 @@ def train_disease_model(
             random_state=RANDOM_STATE,
         )
 
+    # The optional synthetic monitor fingerprints the exact capped training
+    # features before fitting; neither held-out rows nor imputed values enter it.
+    feature_reference = (build_reference(X_train, disease=disease)
+                         if dataset_source == "synthetic" else None)
+
     cv = StratifiedKFold(n_splits=CV_FOLDS, shuffle=True, random_state=RANDOM_STATE)
     positive_rate = float(y_train.mean())
     comparison: dict[str, dict] = {}
@@ -201,6 +207,7 @@ def train_disease_model(
         "positive_rate": round(positive_rate, 4),
         "model_comparison": comparison,
         "calibrated_test_metrics": calibrated_metrics,
+        **({REFERENCE_KEY: feature_reference} if feature_reference is not None else {}),
     }, artifact_dir=artifact_dir)
 
     from ml.explainability.shap_explainer import PredictionExplainer
