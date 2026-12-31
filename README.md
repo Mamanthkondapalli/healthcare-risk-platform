@@ -504,3 +504,79 @@ recommendation. The generated data is never cleaned or imputed before scoring.
   No live patient data, production monitoring, automatic retraining, clinical
   safety or drift-to-accuracy inference is claimed. A human would investigate
   a real shift with appropriate population, labels and governance.
+
+### Offline synthetic model release gate
+
+A structurally verified release can still regress on predictions. The
+read-only challenger gate compares the **actual calibrated probability
+models** from two trusted local synthetic bundles on the same independent
+synthetic labeled cohort. It never modifies artifacts, the serving process,
+the patient database, or the active model.
+
+First reproduce a no-change control with a fresh generated release:
+
+```sh
+python -m ml.training.train --synthetic --sample-size 3000
+python -m ml.release_gate --baseline data/synthetic_runs/artifacts --candidate data/synthetic_runs/artifacts --trust-local-artifacts
+```
+
+For a new training experiment, retain the first complete artifact directory
+at a new, unused location before retraining (the synthetic training command
+replaces files under `data/synthetic_runs/artifacts`). Then compare the two
+complete directories:
+
+```sh
+python -m ml.release_gate --baseline path/to/retained-baseline --candidate data/synthetic_runs/artifacts --trust-local-artifacts
+```
+
+Use only immutable, **trusted locally trained** bundles with the writer
+stopped; both the CLI flag and programmatic call assume that you trust the
+joblib files. Never run on downloaded or untrusted pickle/joblib data: a
+hash is not a signature or safe deserialization guarantee. Both eight-file
+manifests and both diseases' synthetic-source/preprocessing metadata must
+verify before any model deserialization. Rechecking identities around
+scoring detects ordinary replacement but is not an atomic filesystem
+snapshot or TOCTOU protection.
+
+* The evaluator generates 2,000 labeled rows using the existing synthetic
+  generator with seed 20261231, different from the standard training seed
+  42. Both bundles see the same canonical features and labels; each disease
+  requires at least 50 positive and 50 negative labels. It is a public
+  reproducible fixture, not proof that an arbitrary bundle excluded those
+  observations from training. No survey file or patient data is read.
+* Per disease, compare ROC AUC (higher is better), Brier loss (lower is
+  better), and recall (higher is better). The saved baseline training
+  prevalence is the **same fixed recall threshold** for both models; the
+  candidate's prevalence is reported but cannot move that threshold.
+  Scores come from statistical model probabilities, not the app's clinical
+  rule layer or SHAP.
+* The v1 illustrative limits block a ROC AUC drop over 0.01, Brier
+  increase over 0.01, or recall drop over 0.05 in either disease. Positive
+  deltas are regressions. Decisions use unrounded metric values, with
+  a 1e-12 numerical allowance at the boundary. The deterministic JSON
+  includes both release IDs, cohort counts, raw aggregate scores, threshold,
+  adverse deltas, limits, flags and sanitized issue codes. There are no
+  per-row predictions, raw records or directory names in the report.
+* Exit 0 means neither disease exceeded those relative regression limits,
+  including the identical-release no-change control; exit 1 means at least
+  one disease exceeded a limit; exit 2 means comparison unavailable, for
+  example an invalid/changed release, non-synthetic metadata, an insufficient
+  cohort or malformed probability outputs. An unavailable report never
+  exposes partial disease results as successful evidence.
+* This is an offline engineering demonstration of a **relative** gate: two
+  equally poor releases can pass. It does not establish statistical
+  significance, absolute model quality, clinical validity, production
+  readiness, a model registry, or an automatic promotion/rollback mechanism.
+  The limits are not medical thresholds or deployment approval.
+
+A deliberately weak challenger test trains a real calibrated constant-prior
+diabetes model through the same training pipeline, retains the heart model
+from the baseline, and runs the actual CLI. This verifies a single-disease
+regression blocks the release even while the other disease is unchanged.
+The test suite also verifies the clean control, the shared threshold,
+corrupt/mixed releases, insufficient or malformed inputs, stable failure
+codes and artifact immutability:
+
+```sh
+pytest -v tests/test_release_gate.py
+```
